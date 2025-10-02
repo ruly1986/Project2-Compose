@@ -1,0 +1,60 @@
+version: '3.7'
+
+services:
+  # Jenkins service
+  jenkins:
+    container_name: jenkins-assignment2
+    image: jenkins/jenkins:lts
+    environment:
+      DOCKER_HOST: "tcp://docker:2376"  # Set Docker host to DinD container
+      DOCKER_CERT_PATH: /certs/client   # Mount certificates path
+      DOCKER_TLS_VERIFY: 1             # Enable TLS verification
+    volumes:
+      - docker-certs-client:/certs/client:ro  # Mount Docker certs for TLS
+      - jenkins-data:/var/jenkins_home  # Persistent Jenkins data storage
+      - /usr/bin/docker:/usr/bin/docker  # Mount Jenkins to run Docker 
+      - /var/run/docker.sock:/var/run/docker.sock  # Mount Docker socket
+    networks:
+      - jenkins-network
+    ports:
+      - "3000:8080"  # Expose Jenkins UI
+      - "50000:50000"  # Expose Jenkins agent port for communication
+    restart: unless-stopped
+    privileged: true
+    depends_on:
+      docker:
+        condition: service_healthy    
+    user: root  # Run as root for Docker-related tasks
+
+  # Docker-in-Docker (DinD) service to run Docker commands within Jenkins
+  docker:
+    container_name: dind
+    image: docker:dind
+    privileged: true  # Privileged mode required for Docker-in-Docker
+    user: root  # Run as root for Docker-related tasks
+    environment:
+      DOCKER_TLS_CERTDIR: /certs  # Set the directory for certificates
+    command: ["--storage-driver=overlay2"]
+    volumes:
+      - docker-certs-ca:/certs/ca  # Mount Docker CA certificates
+      - docker-certs-client:/certs/client  # Mount Docker client cert
+      - jenkins-data:/var/jenkins_home  # Share Jenkins data with DinD
+    networks:
+      - jenkins-network
+    healthcheck:
+      test: ["CMD", "docker", "info"]
+      interval: 10s
+      timeout: 5s
+      retries: 10      
+    restart: unless-stopped
+
+# Create a custom Docker network for Jenkins and DinD to communicate
+networks:
+  jenkins-network:
+    driver: bridge
+
+# Volumes for Docker certificates and Jenkins data
+volumes:
+  docker-certs-client:
+  docker-certs-ca:
+  jenkins-data:
